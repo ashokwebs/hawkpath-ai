@@ -75,7 +75,10 @@ export function termIndex(term: string): number {
 export function runScenario(profile: StudentProfile, s: Scenario) {
   const p = applyScenario(profile, s);
   const target = getTarget(s.targetId ?? profile.targetUniversity);
-  const sim = simulateAcademicRoadmap(p, target);
+  // Courses already on the record are handled by applyScenario; the rest fail when first scheduled.
+  const onRecord = new Set(profile.completedCourses.map(c => c.courseCode));
+  const future = (s.failCourses ?? []).map(normalizeCourseCode).filter(c => !onRecord.has(c));
+  const sim = simulateAcademicRoadmap(p, target, future);
   return { profile: p, target, sim, gpa: computeGPA(p) };
 }
 

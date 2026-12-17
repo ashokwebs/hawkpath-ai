@@ -76,8 +76,12 @@ export function computeCriticalPath(targetCourses: string[]): string[] {
  */
 export function simulateAcademicRoadmap(
   profile: StudentProfile,
-  target: ArticulationTarget
+  target: ArticulationTarget,
+  /** Courses not taken yet that the student fails on the first attempt and must repeat. */
+  failFirstAttempt: string[] = []
 ): SimulationResult {
+  const willFail = new Set(failFirstAttempt);
+  let failedUnits = 0;
   const completedCodes = new Set(
     profile.completedCourses
       .filter(c => c.grade !== 'F' && c.grade !== 'D' && c.grade !== 'IP')
@@ -187,12 +191,19 @@ export function simulateAcademicRoadmap(
       break;
     }
 
-    // Mark as satisfied for subsequent terms
+    // A failed first attempt uses up the term's units but unlocks nothing, and the course stays on the list.
+    const passed: string[] = [];
     for (const code of scheduledThisTerm) {
-      currentSatisfied.add(code);
+      if (willFail.delete(code)) {
+        failedUnits += COURSE_MAP.get(code)!.units;
+        warnings.push(`${code} is failed here and repeated later.`);
+      } else {
+        passed.push(code);
+        currentSatisfied.add(code);
+      }
     }
 
-    remainingList = remainingList.filter(code => !scheduledThisTerm.includes(code));
+    remainingList = remainingList.filter(code => !passed.includes(code));
 
     semesters.push({
       id: `sem-${termSeason.toLowerCase()}-${currentYear}`,
@@ -213,7 +224,7 @@ export function simulateAcademicRoadmap(
   const majorPrepCompleteness = Math.min(100, Math.round((completedTargetCount / totalTargetRequired) * 100));
 
   const totalTransferUnits = profile.completedCourses.reduce((sum, c) => sum + c.units, 0) +
-    semesters.reduce((sum, s) => sum + s.totalUnits, 0);
+    semesters.reduce((sum, s) => sum + s.totalUnits, 0) - failedUnits;
 
   const lastSem = semesters[semesters.length - 1];
   const graduationTerm = lastSem ? `${lastSem.term} ${lastSem.year}` : 'Ready to Transfer!';

@@ -167,7 +167,23 @@ function toScenario(input: any, base: Scenario): Scenario {
 
 interface ToolCtx { profile: StudentProfile; scenario: Scenario; uiActions: { type: 'apply_scenario'; scenario: Scenario }[] }
 
+/** Courses the model asked about that this catalog or plan cannot simulate. Dropping them silently gives a confident wrong answer. */
+function unusableCourses(input: any, ctx: ToolCtx): string | null {
+  const read = (v: unknown) => (Array.isArray(v) ? v.slice(0, 8).map(x => normalizeCourseCode(clean(x, 12))) : []);
+  const fails = read(input.fail_courses);
+  const unknown = [...fails, ...read(input.complete_courses)].filter(c => !isKnownCourse(c));
+  if (unknown.length) return `Not in this catalog: ${unknown.join(', ')}. Nothing was simulated. Tell the student this course is not covered.`;
+  const { sim, profile } = runScenario(ctx.profile, toScenario({ ...input, fail_courses: [] }, ctx.scenario));
+  const inPlan = new Set([...profile.completedCourses.map(c => c.courseCode), ...sim.semesters.flatMap(s => s.courses.map(c => c.code))]);
+  const unplanned = fails.filter(c => !inPlan.has(c));
+  return unplanned.length ? `Not part of this student's plan for this school: ${unplanned.join(', ')}. Failing it does not change the transfer term.` : null;
+}
+
 async function runTool(name: string, input: any, ctx: ToolCtx): Promise<unknown> {
+  if (name === 'simulate_what_if' || name === 'show_scenario_on_dashboard') {
+    const problem = unusableCourses(input, ctx);
+    if (problem) return { error: problem };
+  }
   switch (name) {
     case 'simulate_what_if': {
       const baseline = runScenario(ctx.profile, ctx.scenario);
@@ -264,6 +280,7 @@ async function offlineAnswer(question: string, ctx: ToolCtx) {
   if (hours) input.work_hours = Number(hours);
   const name = 'simulate_what_if';
   const result: any = await runTool(name, input, ctx);
+  if (result.error) return { text: `Offline mode (AI unavailable, deterministic engine only): ${result.error}`, trace: [{ tool: name, input, output: result, ms: 0, error: true }] };
   const text = `Offline mode (AI unavailable, deterministic engine only): ${result.verdict}. ` +
     `Projected transfer: **${result.whatIf.projectedTransferTerm}** for ${result.whatIf.target}, ` +
     `critical path ${result.whatIf.criticalPath.join(' → ')}.`;
