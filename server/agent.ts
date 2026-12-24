@@ -273,7 +273,10 @@ Planning starts Spring 2027 (two full terms per year).`;
 // ---------------------------------------------------------------- offline fallback
 async function offlineAnswer(question: string, ctx: ToolCtx) {
   const q = question.toLowerCase();
-  const fail = [...new Set((q.match(/[a-z]{3,5}\s*-?\s*\d{3}/g) ?? []).map(normalizeCourseCode).filter(isKnownCourse))];
+  // Keep unknown codes written in capitals, so runTool can say they are not covered instead of reporting "no change".
+  const known = (q.match(/[a-z]{3,5}\s*-?\s*\d{3}/g) ?? []).map(normalizeCourseCode).filter(isKnownCourse);
+  const typed = (question.match(/\b[A-Z]{3,5}\s*-?\s*\d{3}\b/g) ?? []).map(normalizeCourseCode);
+  const fail = [...new Set([...known, ...typed])];
   const hours = q.match(/(\d{1,2})\s*(h|hour|hrs)/)?.[1];
   const input: any = {};
   if (fail.length && /fail|drop|withdraw|retake/.test(q)) input.fail_courses = fail;
